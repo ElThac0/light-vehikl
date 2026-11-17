@@ -2,10 +2,8 @@
 
 namespace App\Providers;
 
-use App\GameObjects\GameState;
-use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
-use Laravel\Octane\Facades\Octane;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -22,6 +20,6 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-
+        URL::forceHttps($this->app->isProduction());
     }
 }
