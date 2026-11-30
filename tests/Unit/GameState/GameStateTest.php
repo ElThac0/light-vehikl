@@ -357,4 +357,50 @@ class GameStateTest extends TestCase
 
         $gameState->trackPresence('stranger');
     }
+
+    public function testRematchResetsTheBoardAndPlayers(): void
+    {
+        $gameState = new GameState(5);
+        $gameState->addPlayer(new Player('one'));
+        $gameState->addPlayer(new Player('two'));
+        $gameState->addBot(new Bot);
+        $gameState->setStatus(GameStatus::ACTIVE);
+        $gameState->getPlayers()->each(fn (Player $player) => $player->setStatus(PlayerStatus::ACTIVE));
+
+        while (! $gameState->isOver()) {
+            $gameState->nextTick();
+        }
+
+        $gameState->rematch();
+
+        $fresh = new GameState(5);
+        $fresh->addPlayer(new Player('one'));
+        $fresh->addPlayer(new Player('two'));
+        $fresh->addBot(new Bot);
+
+        $this->assertSame($fresh->toArray()['tiles'], $gameState->toArray()['tiles']);
+        $this->assertSame(0, $gameState->toArray()['tick']);
+        $this->assertFalse($gameState->isActive());
+        $this->assertFalse($gameState->isOver());
+        $this->assertSame(PlayerStatus::WAITING, $gameState->findPlayer('one')->getStatus());
+        $this->assertSame(PlayerStatus::WAITING, $gameState->findPlayer('two')->getStatus());
+        $this->assertSame([0, 0], $gameState->findPlayer('one')->getLocation());
+        $this->assertSame([0, 4], $gameState->findPlayer('two')->getLocation());
+        $this->assertContains($gameState->getId(), GameState::list());
+    }
+
+    public function testRematchDropsPlayersWhoLeft(): void
+    {
+        $gameState = new GameState(5);
+        $gameState->addPlayer(new Player('one'));
+        $gameState->addPlayer(new Player('two'));
+        $gameState->setStatus(GameStatus::ACTIVE);
+        $gameState->leave('two');
+        $gameState->end();
+
+        $gameState->rematch();
+
+        $this->assertNull($gameState->findPlayer('two'));
+        $this->assertSame(ContentType::EMPTY, $gameState->arena->getTile(0, 4)->getContents());
+    }
 }

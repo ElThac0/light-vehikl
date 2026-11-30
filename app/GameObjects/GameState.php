@@ -385,6 +385,44 @@ class GameState
         GameEnded::dispatch($this);
     }
 
+    /**
+     * Reset a finished game so the same players can go again: clear the
+     * board, rewind the tick count, put everyone back on their start tile
+     * and return the game to the lobby's list of waiting games.
+     */
+    public function rematch(): void
+    {
+        $this->arena = new Arena($this->arenaSize);
+        $this->tick = 0;
+
+        foreach ($this->departed as $playerId) {
+            unset($this->players[$this->findPlayer($playerId)->getSlot()->value]);
+        }
+        $this->departed = [];
+
+        foreach ($this->arena->getStartLocations() as $start) {
+            $player = $this->players[$start->playerType->value] ?? null;
+
+            if ($player === null) {
+                continue;
+            }
+
+            // Bots join ready (see addBot), so they don't hold up the next start.
+            $status = isset($this->bots[$start->playerType->value]) ? PlayerStatus::READY : PlayerStatus::WAITING;
+
+            $player->setLocation($start->tile->getCoords())
+                ->setDirection($start->direction)
+                ->setStatus($status);
+
+            $start->tile->setContents($start->playerType);
+        }
+
+        $this->setStatus(GameStatus::WAITING);
+        $this->track();
+
+        GameUpdated::dispatch($this);
+    }
+
     protected function movePlayer(Player $player): void
     {
         $playerType = $this->getPlayerType($player);

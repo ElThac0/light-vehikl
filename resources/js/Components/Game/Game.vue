@@ -166,7 +166,6 @@ const setActiveGame = (gameState) => {
 
   window.Echo.channel('GameChannel-' + gameState?.id)
       .listen('.game.updated', (event) => {
-        console.log('game updated', event);
         activeGame.value = event;
       });
 
