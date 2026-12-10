@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { CRASHED_COLOR, PLAYER_COLORS, toRgb } from "./playerColors.js";
 import { createProgram } from "./webgl.js";
+import { DIRECTION_VECTORS, showsArrow } from "./directions.js";
 
 // Same props as GameBoard.vue, so the two can be swapped freely.
 const props = defineProps({
@@ -45,6 +46,10 @@ uniform float u_cellPixels;
 uniform vec4 u_crashed;
 uniform vec3 u_playerColors[4];
 uniform vec3 u_crashedColor;
+// Each player's heading as grid steps (x, y), split across two vec4s, one
+// component per player; zero when no arrow should be drawn.
+uniform vec4 u_directionX;
+uniform vec4 u_directionY;
 
 const vec3 BACKGROUND = vec3(0.02, 0.02, 0.07);
 const vec3 GRID = vec3(0.0, 0.0, 0.5);
@@ -56,6 +61,22 @@ vec3 playerColor(float player) {
   if (player < 1.5) return u_playerColors[1];
   if (player < 2.5) return u_playerColors[2];
   return u_playerColors[3];
+}
+
+vec2 playerDirection(float player) {
+  if (player < 0.5) return vec2(u_directionX.x, u_directionY.x);
+  if (player < 1.5) return vec2(u_directionX.y, u_directionY.y);
+  if (player < 2.5) return vec2(u_directionX.z, u_directionY.z);
+  return vec2(u_directionX.w, u_directionY.w);
+}
+
+// Whether a point in a tile (-0.5..0.5 each way) falls inside an arrow
+// pointing along direction.
+bool inArrow(vec2 point, vec2 direction) {
+  float forward = dot(point, direction);
+  float side = abs(dot(point, vec2(-direction.y, direction.x)));
+
+  return forward > -0.3 && side < (0.35 - forward) * 0.65;
 }
 
 float playerCrashed(float player) {
@@ -82,6 +103,11 @@ void main() {
     } else if (head) {
       // A brighter core so each rider stands out from their trail.
       color = mix(base, vec3(1.0), 0.45);
+
+      vec2 direction = playerDirection(player);
+      if (direction != vec2(0.0) && inArrow(fract(position) - 0.5, direction)) {
+        color *= 0.25;
+      }
     } else {
       // Trails glow brightest along their centre line.
       vec2 fromCentre = abs(fract(position) - 0.5) * 2.0;
@@ -130,7 +156,7 @@ const init = () => {
   // Rows are one byte per tile, so they aren't 4-byte aligned.
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 
-  uniforms = Object.fromEntries(['u_board', 'u_size', 'u_cellPixels', 'u_crashed', 'u_playerColors', 'u_crashedColor']
+  uniforms = Object.fromEntries(['u_board', 'u_size', 'u_cellPixels', 'u_crashed', 'u_playerColors', 'u_crashedColor', 'u_directionX', 'u_directionY']
     .map((name) => [name, gl.getUniformLocation(program, name)]));
   gl.uniform1i(uniforms.u_board, 0);
   gl.uniform3fv(uniforms.u_playerColors, PLAYER_COLORS.flatMap(toRgb));
@@ -147,12 +173,16 @@ const draw = () => {
   gl.bindTexture(gl.TEXTURE_2D, texture);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, size, size, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, Uint8Array.from(props.board));
 
-  const crashed = [2, 4, 6, 8].map((slot) => props.players?.find((player) => player.slot === slot)?.status === 'crashed' ? 1 : 0);
+  const slots = [2, 4, 6, 8].map((slot) => props.players?.find((player) => player.slot === slot));
+  const crashed = slots.map((player) => player?.status === 'crashed' ? 1 : 0);
+  const directions = slots.map((player) => showsArrow(player) ? DIRECTION_VECTORS[player.direction] : [0, 0]);
 
   gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
   gl.uniform1f(uniforms.u_size, size);
   gl.uniform1f(uniforms.u_cellPixels, gl.drawingBufferWidth / size);
   gl.uniform4fv(uniforms.u_crashed, crashed);
+  gl.uniform4fv(uniforms.u_directionX, directions.map(([x]) => x));
+  gl.uniform4fv(uniforms.u_directionY, directions.map(([, y]) => y));
   gl.drawArrays(gl.TRIANGLES, 0, 6);
 }
 

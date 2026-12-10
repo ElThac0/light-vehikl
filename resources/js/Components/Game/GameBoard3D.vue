@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { CRASHED_COLOR, PLAYER_COLORS, toRgb } from "./playerColors.js";
 import { createProgram } from "./webgl.js";
+import { DIRECTION_VECTORS, showsArrow } from "./directions.js";
 
 // Same props as GameBoard.vue, so the boards can be swapped freely.
 const props = defineProps({
@@ -21,6 +22,7 @@ const BACKGROUND = [0.02, 0.02, 0.07];
 const FLOOR = [0.04, 0.04, 0.12, 1];
 const GRID = [0, 0, 0.5, 1];
 const EDGES = [0.25, 0.4, 1, 1];
+const ARROW = [0.05, 0.05, 0.1, 1];
 
 // Floats per cube in the instance buffer: x, y, z, r, g, b, scale.
 const INSTANCE_FLOATS = 7;
@@ -97,9 +99,10 @@ const ZOOM_SPEED = 0.0015;
 
 let gl = null;
 let cubeProgram, flatProgram;
-let cubeVao, floorVao, gridVao, edgesVao;
-let instanceBuffer;
+let cubeVao, floorVao, gridVao, edgesVao, arrowsVao;
+let instanceBuffer, arrowsBuffer;
 let instanceCount = 0;
+let arrowVertexCount = 0;
 let gridVertexCount = 0;
 let geometrySize = null;
 let uniforms = {};
@@ -240,6 +243,25 @@ const buildInstances = (size) => {
   instanceCount = count;
 }
 
+// A flat arrow lying on top of each rider's cube, pointing the way they're
+// heading. Grid x runs along x and grid y (rows) along z, like the cubes.
+const buildArrows = (size) => {
+  const vertices = (props.players ?? []).filter(showsArrow).flatMap((player) => {
+    const [dx, dz] = DIRECTION_VECTORS[player.direction];
+    const x = player.x - size / 2 + 0.5;
+    const z = player.y - size / 2 + 0.5;
+    // Just above the head cube's top face, so it isn't hidden by it.
+    const y = 1.01;
+    const at = (forward, side) => [x + forward * dx - side * dz, y, z + forward * dz + side * dx];
+
+    return [...at(0.35, 0), ...at(-0.3, 0.42), ...at(-0.3, -0.42)];
+  });
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, arrowsBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.DYNAMIC_DRAW);
+  arrowVertexCount = vertices.length / 3;
+}
+
 // --- Setup and drawing ---
 
 const init = () => {
@@ -280,6 +302,14 @@ const init = () => {
 
   gl.bindVertexArray(null);
 
+  arrowsVao = gl.createVertexArray();
+  gl.bindVertexArray(arrowsVao);
+  arrowsBuffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, arrowsBuffer);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
+
   gl.enable(gl.DEPTH_TEST);
   gl.clearColor(...BACKGROUND, 1);
 
@@ -312,6 +342,7 @@ const draw = () => {
   }
 
   buildInstances(size);
+  buildArrows(size);
 
   const matrix = viewProjection(size);
 
@@ -338,6 +369,12 @@ const draw = () => {
   gl.uniform4fv(uniforms.flatColor, EDGES);
   gl.bindVertexArray(edgesVao);
   gl.drawArrays(gl.LINES, 0, 24);
+
+  if (arrowVertexCount > 0) {
+    gl.uniform4fv(uniforms.flatColor, ARROW);
+    gl.bindVertexArray(arrowsVao);
+    gl.drawArrays(gl.TRIANGLES, 0, arrowVertexCount);
+  }
 
   if (instanceCount > 0) {
     gl.useProgram(cubeProgram);
